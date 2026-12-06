@@ -32,3 +32,4 @@ packaging = "*"
 matplotlib = "*"
 torch = ">=2.4.0"
 torchvision = "*"
+dynaprune = { git = "https://github.com/sriramxdev/dynaprune.git", rev = "v0.1.0" }

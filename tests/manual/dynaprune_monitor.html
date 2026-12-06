@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Echo-Sync — Stage 1 + Stage 2 (DynaPrune) Live Monitor</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --panel: #13161c;
+      --border: #262b36;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #ff6b00;
+      --green: #3fb950;
+      --red: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    header {
+      width: 100%;
+      max-width: 1340px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 18px; margin: 0; letter-spacing: 0.4px; }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .slider-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+    .conn-badge {
+      font-size: 13px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #1f242d;
+      color: var(--muted);
+    }
+    .stats-bar {
+      width: 100%;
+      max-width: 1340px;
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .stat-value { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .grid {
+      width: 100%;
+      max-width: 1340px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .tag {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+    .tag-raw { background: rgba(63, 185, 80, 0.15); color: var(--green); }
+    .tag-pass { background: rgba(255, 107, 0, 0.2); color: var(--accent); border: 1px solid var(--accent); }
+    .tag-drop { background: rgba(248, 81, 73, 0.15); color: var(--red); border: 1px solid rgba(248, 81, 73, 0.4); }
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #000;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    canvas { width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ECHO-SYNC // STAGE 1 &rarr; DYNAPRUNE REAL-TIME TELEMETRY</h1>
+    <div class="controls">
+      <div class="slider-box">
+        <label for="threshSlider">Threshold:</label>
+        <input id="threshSlider" type="range" min="0.005" max="0.50" step="0.005" value="0.05" />
+        <span id="threshLabel" style="color: var(--accent); font-weight: 700;">0.050</span>
+      </div>
+      <div class="conn-badge" id="connStatus">Connecting to ws://127.0.0.1:8766...</div>
+    </div>
+  </header>
+
+  <div class="stats-bar">
+    <div class="stat-card">
+      <div class="stat-label">Stage 1 Input Frames</div>
+      <div class="stat-value" id="inCount">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Stage 2 Kept Frames</div>
+      <div class="stat-value" style="color: var(--accent);" id="keptCount">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Pruned (Dropped)</div>
+      <div class="stat-value" style="color: var(--red);" id="dropCount">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Compute Saved</div>
+      <div class="stat-value" style="color: var(--green);" id="savedPct">0.0%</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Motion Score</div>
+      <div class="stat-value" id="scoreVal">0.000</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Ingest / Rust Prune</div>
+      <div class="stat-value" id="latencyVal">0.0 ms</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="panel-header">
+        <span>STAGE 1: RAW CAMERA + ALL LANDMARKS</span>
+        <span class="tag tag-raw">CONTINUOUS STREAM</span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="rawCanvas" width="640" height="480"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span>STAGE 2: DYNAPRUNE ACTIVE KEYFRAMES</span>
+        <span class="tag tag-drop" id="gateBadge">WAITING</span>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="prunedCanvas" width="640" height="480"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const rawCanvas = document.getElementById("rawCanvas");
+    const rawCtx = rawCanvas.getContext("2d");
+    const prunedCanvas = document.getElementById("prunedCanvas");
+    const prunedCtx = prunedCanvas.getContext("2d");
+
+    const connStatus = document.getElementById("connStatus");
+    const inCountEl = document.getElementById("inCount");
+    const keptCountEl = document.getElementById("keptCount");
+    const dropCountEl = document.getElementById("dropCount");
+    const savedPctEl = document.getElementById("savedPct");
+    const scoreValEl = document.getElementById("scoreVal");
+    const latencyValEl = document.getElementById("latencyVal");
+    const gateBadge = document.getElementById("gateBadge");
+
+    const threshSlider = document.getElementById("threshSlider");
+    const threshLabel = document.getElementById("threshLabel");
+
+    let edges = [];
+    const img = new Image();
+    const ws = new WebSocket("ws://127.0.0.1:8766");
+
+    threshSlider.addEventListener("input", () => {
+      const val = parseFloat(threshSlider.value);
+      threshLabel.textContent = val.toFixed(3);
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "set_threshold", value: val }));
+      }
+    });
+
+    ws.onopen = () => {
+      connStatus.textContent = "LIVE // ws://127.0.0.1:8766";
+      connStatus.style.color = "#3fb950";
+    };
+
+    ws.onclose = () => {
+      connStatus.textContent = "DISCONNECTED";
+      connStatus.style.color = "#f85149";
+    };
+
+    function drawSkeleton(ctx, w, h, pts, boneColor) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = boneColor;
+      for (const [u, v] of edges) {
+        const [x1, y1, , c1] = pts[u];
+        const [x2, y2, , c2] = pts[v];
+        if (c1 > 0.3 && c2 > 0.3 && (x1 > 0 || y1 > 0) && (x2 > 0 || y2 > 0)) {
+          ctx.beginPath();
+          ctx.moveTo(x1 * w, y1 * h);
+          ctx.lineTo(x2 * w, y2 * h);
+          ctx.stroke();
+        }
+      }
+      for (let i = 0; i < pts.length; i++) {
+        const [x, y, , conf] = pts[i];
+        if (conf > 0.3 && (x > 0 || y > 0)) {
+          ctx.fillStyle = i < 25 ? "#3fb950" : i < 67 ? "#ff6b00" : "#58a6ff";
+          ctx.beginPath();
+          ctx.arc(x * w, y * h, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === "topology") {
+        edges = msg.edges;
+        if (msg.threshold !== undefined) {
+          threshSlider.value = msg.threshold;
+          threshLabel.textContent = Number(msg.threshold).toFixed(3);
+        }
+        return;
+      }
+
+      if (msg.type === "telemetry") {
+        inCountEl.textContent = msg.input_frames;
+        keptCountEl.textContent = msg.kept_frames;
+        dropCountEl.textContent = msg.dropped_frames;
+        savedPctEl.textContent = `${(msg.drop_ratio * 100).toFixed(1)}%`;
+        scoreValEl.textContent = msg.global_score.toFixed(3);
+        latencyValEl.textContent = `${msg.ingest_ms.toFixed(1)} ms / ${msg.prune_us.toFixed(0)} µs`;
+
+        if (msg.keep) {
+          const trigger = msg.triggered_by ? ` (${msg.triggered_by.toUpperCase()})` : " (HEARTBEAT)";
+          gateBadge.textContent = `PASSED${trigger}`;
+          gateBadge.className = "tag tag-pass";
+        } else {
+          gateBadge.textContent = "PRUNED (STATIC)";
+          gateBadge.className = "tag tag-drop";
+        }
+
+        if (msg.image_jpeg_b64) {
+          img.onload = () => {
+            const w = rawCanvas.width;
+            const h = rawCanvas.height;
+
+            rawCtx.drawImage(img, 0, 0, w, h);
+            drawSkeleton(rawCtx, w, h, msg.landmarks, "rgba(63, 185, 80, 0.75)");
+
+            if (msg.keep) {
+              prunedCtx.drawImage(img, 0, 0, w, h);
+              drawSkeleton(prunedCtx, w, h, msg.landmarks, "rgba(255, 107, 0, 0.9)");
+            }
+          };
+          img.src = "data:image/jpeg;base64," + msg.image_jpeg_b64;
+        }
+      }
+    };
+  </script>
+</body>
+</html>
